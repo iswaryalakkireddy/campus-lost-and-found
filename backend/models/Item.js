@@ -10,4 +10,7 @@ const itemSchema = new mongoose.Schema({
   status: { type: String, enum: ["open", "claimed", "returned"], default: "open" },
   postedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }
 }, { timestamps: true });
+
+itemSchema.index({ status: 1, date: -1 });
+itemSchema.index({ type: 1, category: 1 });
 module.exports = mongoose.model("Item", itemSchema);

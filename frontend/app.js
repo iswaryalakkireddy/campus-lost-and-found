@@ -15,7 +15,7 @@ function showAuth(mode) {
       <button class="btn" type="submit">${mode === "login" ? "Login" : "Register"}</button>
       <p id="authMessage" class="message"></p>
     </form>
-    <p class="muted">${mode === "login" ? 'New here? <a href="#" onclick="showAuth(\\'register\\')">Register</a>' : 'Already registered? <a href="#" onclick="showAuth(\\'login\\')">Login</a>'}</p>`;
+    <p class="muted">${mode === "login" ? 'New here? <a href="#" onclick="showAuth(&#39;register&#39;)">Register</a>' : 'Already registered? <a href="#" onclick="showAuth(&#39;login&#39;)">Login</a>'}</p>`;
   $("authForm").addEventListener("submit", async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
@@ -53,7 +53,7 @@ async function loadItems() {
     const items = await res.json();
     if (!items.length) { grid.innerHTML = '<p class="muted">No reports found. Try another search.</p>'; return; }
     grid.innerHTML = items.map(item => `<article class="item-card">
-      <div class="item-image">${item.image ? `<img src="${item.image}" alt="${escapeHtml(item.title)}" style="width:100%;height:145px;object-fit:cover">` : (item.category === "Electronics" ? "🎧" : item.category === "Books & Notes" ? "📚" : item.category === "ID & Cards" ? "🪪" : "🎒")}</div>
+      <div class="item-image">${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}" style="width:100%;height:145px;object-fit:cover">` : (item.category === "Electronics" ? "🎧" : item.category === "Books & Notes" ? "📚" : item.category === "ID & Cards" ? "🪪" : "🎒")}</div>
       <div class="item-body"><span class="tag">${escapeHtml(item.type)} • ${escapeHtml(item.category)}</span>
       <h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p>
       <div class="item-meta">📍 ${escapeHtml(item.location)} &nbsp; · &nbsp; ${new Date(item.date).toLocaleDateString()}</div>
@@ -85,10 +85,11 @@ async function loadDashboard() {
   if (!token || !currentUser) { box.innerHTML = '<p class="muted">Login to view your reports and claims.</p>'; return; }
   try {
     const [itemsRes, claimsRes] = await Promise.all([
-      fetch(`${API}/items`, {headers:headers()}), fetch(`${API}/claims/mine`, {headers:headers()})
+      fetch(`${API}/items/mine`, {headers:headers()}), fetch(`${API}/claims/mine`, {headers:headers()})
     ]);
-    const allItems = await itemsRes.json(), claims = await claimsRes.json();
-    const mine = Array.isArray(allItems) ? allItems.filter(i => String(i.postedBy?._id || i.postedBy) === currentUser.id) : [];
+    const mineData = await itemsRes.json(), claimsData = await claimsRes.json();
+    const mine = Array.isArray(mineData) ? mineData : [];
+    const claims = Array.isArray(claimsData) ? claimsData : [];
     box.innerHTML = `<h3>My reports (${mine.length})</h3><div class="dashboard-list">${mine.map(i=>`<div class="dashboard-row"><span><b>${escapeHtml(i.title)}</b><br><small>${i.type} · ${i.status}</small></span><button class="small-btn" onclick="deleteItem('${i._id}')">Delete</button></div>`).join("") || '<p class="muted">You have not posted any items.</p>'}</div>
       <h3 style="margin-top:25px">My claims (${claims.length})</h3><div class="dashboard-list">${claims.map(c=>`<div class="dashboard-row"><span><b>${escapeHtml(c.item?.title || "Item")}</b><br><small>${escapeHtml(c.status)}</small></span></div>`).join("") || '<p class="muted">You have not submitted any claims.</p>'}</div>`;
     if (currentUser.role === "admin") loadAdmin();
@@ -105,8 +106,8 @@ async function loadAdmin() {
       fetch(`${API}/admin/stats`,{headers:headers()}), fetch(`${API}/claims`,{headers:headers()})
     ]);
     const stats = await statsRes.json(), claims = await claimsRes.json();
-    $("adminContent").innerHTML = `<div class="stats"><div><strong>${stats.users}</strong><span>Students</span></div><div><strong>${stats.items}</strong><span>Reports</span></div><div><strong>${stats.lost}</strong><span>Lost</span></div><div><strong>${stats.found}</strong><span>Found</span></div><div><strong>${stats.pendingClaims}</strong><span>Pending claims</span></div></div>
-      <h3>Manage claims</h3><div class="dashboard-list">${claims.map(c=>`<div class="dashboard-row"><span><b>${escapeHtml(c.item?.title || "Item")}</b><br><small>${escapeHtml(c.claimant?.name || "Student")} · ${escapeHtml(c.message)} · ${c.status}</small></span>${c.status==="pending"?`<span><button class="small-btn" onclick="reviewClaim('${c._id}','approved')">Approve</button> <button class="small-btn" onclick="reviewClaim('${c._id}','rejected')">Reject</button></span>`:""}</div>`).join("") || '<p class="muted">No claims yet.</p>'}</div>`;
+    $("adminContent").innerHTML = `<div class="stats"><div><strong>${stats.users}</strong><span>Students</span></div><div><strong>${stats.items}</strong><span>Reports</span></div><div><strong>${stats.lost}</strong><span>Lost</span></div><div><strong>${stats.found}</strong><span>Found</span></div><div><strong>${stats.pendingClaims}</strong><span>Pending claims</span></div><div><strong>${stats.returned ?? 0}</strong><span>Returned</span></div></div>
+      <h3>Manage claims</h3><div class="dashboard-list">${claims.map(c=>`<div class="dashboard-row"><span><b>${escapeHtml(c.item?.title || "Item")}</b><br><small>${escapeHtml(c.claimant?.name || "Student")} · ${escapeHtml(c.message)} · ${escapeHtml(c.status)}</small></span>${c.status==="pending"?`<span><button class="small-btn" onclick="reviewClaim('${c._id}','approved')">Approve</button> <button class="small-btn" onclick="reviewClaim('${c._id}','rejected')">Reject</button></span>`:""}</div>`).join("") || '<p class="muted">No claims yet.</p>'}</div>`;
   } catch { $("adminContent").textContent = "Could not load admin data. Check admin login."; }
 }
 async function reviewClaim(id,status) {

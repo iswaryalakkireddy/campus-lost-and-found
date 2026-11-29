@@ -5,4 +5,7 @@ const claimSchema = new mongoose.Schema({
   message: { type: String, required: true },
   status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" }
 }, { timestamps: true });
+
+claimSchema.index({ item: 1, claimant: 1, status: 1 });
+claimSchema.index({ createdAt: -1 });
 module.exports = mongoose.model("Claim", claimSchema);
