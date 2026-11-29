@@ -3,8 +3,10 @@
 process.env.MONGO_URI = "mongodb://stub";
 process.env.JWT_SECRET = "test_secret_test_secret_test_secret";
 process.env.PORT = "5099";
-delete process.env.ADMIN_EMAIL;
-delete process.env.ADMIN_PASSWORD;
+// Blank (not delete) these: dotenv only fills keys that are missing, so a real
+// .env on the machine would otherwise switch the admin-creation block back on.
+process.env.ADMIN_EMAIL = "";
+process.env.ADMIN_PASSWORD = "";
 
 const mongoose = require("mongoose");
 mongoose.connect = async () => { console.log("[stub] mongoose.connect"); };
