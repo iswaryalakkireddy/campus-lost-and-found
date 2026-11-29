@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: campus-lost-and-found
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      # Set in the Render dashboard (sync: false = Render asks for the value).
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Uploaded photos are lost on every deploy on the free plan (ephemeral
+      # disk). To keep them: upgrade to a paid instance, attach a disk, then
+      # uncomment the disk block and UPLOAD_DIR below.
+      # - key: UPLOAD_DIR
+      #   value: /var/data/uploads
+    # disk:
+    #   name: uploads
+    #   mountPath: /var/data
+    #   sizeGB: 1

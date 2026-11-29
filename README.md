@@ -21,6 +21,7 @@ frontend/
   index.html, style.css, app.js
 render.yaml            Render blueprint (one-click deploy)
 smoke-test.js          HTTP smoke test with a stubbed database (no Mongo needed)
+scripts/check-db.js    Validates and tests a MongoDB connection string
 ```
 
 ## Local setup
@@ -43,6 +44,28 @@ smoke-test.js          HTTP smoke test with a stubbed database (no Mongo needed)
 
 The server refuses to start if `MONGO_URI` or `JWT_SECRET` is missing, so a bad deploy fails immediately with a clear log line instead of a half-working site.
 
+## Checking the database connection string
+Before deploying, test the string rather than guessing why the app will not start:
+
+```bash
+npm run check-db                                  # uses MONGO_URI from .env
+npm run check-db -- "mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/campus_lost_found"
+```
+
+It checks the string for the usual mistakes (placeholder `<password>`, an unencoded `@` or `:` in the password, missing database name), then connects, pings the server, and prints the server version, database name and document counts per collection. Failures are translated into the fix: bad password, IP not allowlisted, wrong or paused cluster, blocked SRV lookup.
+
+On Render, open the service's **Shell** tab and run `npm run check-db` to test the exact string the deployed app is using.
+
+## Generating a JWT secret
+Any long random string works; do not type one by hand and do not reuse a password.
+
+```bash
+openssl rand -hex 32        # 64 hex characters, recommended
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # same, no openssl needed
+```
+
+Paste the output as `JWT_SECRET`. Locally that means `.env`; on Render it is generated automatically by the blueprint, or set it by hand under *Environment*. Changing it later invalidates every existing login, so users simply log in again.
+
 ## Deploying to Render
 The repo contains `render.yaml`, so the whole service (build command, start command, health check, env vars) is defined in code.
 
@@ -64,6 +87,8 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
 - Redeploys trigger automatically on every push to `main`.
 
 ## Testing
+`npm run check-db` validates and live-tests the MongoDB connection string.
+
 `npm run smoke` starts the app with a stubbed database and checks routing, validation, static files, JSON error handling and regex escaping. It needs no MongoDB.
 
 ## API routes
