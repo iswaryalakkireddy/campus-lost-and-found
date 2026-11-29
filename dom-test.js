@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 
-const root = "/scratch/work/campus-lost-and-found";
+const root = __dirname; // repo root: the test lives next to package.json
 const html = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
 const code = fs.readFileSync(path.join(root, "frontend/app.js"), "utf8");
 
