@@ -20,7 +20,8 @@ backend/
 frontend/
   index.html, style.css, app.js
 render.yaml            Render blueprint (one-click deploy)
-smoke-test.js          HTTP smoke test with a stubbed database (no Mongo needed)
+smoke-test.js          22 HTTP checks with a stubbed database (no Mongo needed)
+dom-test.js            19 UI checks in jsdom (no browser, no Mongo needed)
 scripts/check-db.js    Validates and tests a MongoDB connection string
 ```
 
@@ -39,6 +40,8 @@ scripts/check-db.js    Validates and tests a MongoDB connection string
 | `ADMIN_EMAIL` | recommended | Email of the first admin account, created once on first boot |
 | `ADMIN_PASSWORD` | recommended | Password for that admin account (min 8 characters). Change the default before real use. |
 | `UPLOAD_DIR` | no | Where photos are stored. Default `backend/uploads`. On a host with a persistent disk, point it at the mount, e.g. `/var/data/uploads`. |
+| `TRUST_PROXY` | no | `1` when the app sits behind exactly one reverse proxy (Render). Leave unset locally, otherwise clients can spoof their IP and dodge the rate limiter |
+| `CORS_ORIGIN` | no | Comma-separated origins, only if the frontend is hosted on another domain. Empty = same origin only |
 | `PORT` | no | Defaults to 5000; hosts such as Render set it automatically |
 | `NODE_ENV` | no | `production` on the server |
 
@@ -89,7 +92,11 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
 ## Testing
 `npm run check-db` validates and live-tests the MongoDB connection string.
 
-`npm run smoke` starts the app with a stubbed database and checks routing, validation, static files, JSON error handling and regex escaping. It needs no MongoDB.
+`npm test` runs both suites below.
+
+`npm run smoke` (22 checks) starts the app with a stubbed database and checks routing, validation, static files, JSON error handling, regex escaping, upload handling, the claim rules and the security headers. It needs no MongoDB.
+
+`npm run test:dom` (19 checks) loads the real `index.html` and `app.js` in jsdom with a stubbed API and drives the UI: the grid renders, the modal opens and closes with Escape and a backdrop click, a claim on an already-claimed item is refused, the session is revalidated on load. Also no database needed.
 
 ## API routes
 | Method | Path | Access |
@@ -106,17 +113,21 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
 | DELETE | `/api/items/:id` | owner or admin — also deletes its claims and photo |
 | POST | `/api/claims` | logged in |
 | GET | `/api/claims/mine` | logged in |
-| GET | `/api/claims` | admin |
+| GET | `/api/claims` | admin — supports `page`, `limit` |
 | PATCH | `/api/claims/:id` | admin — `approved` or `rejected` |
 | GET | `/api/admin/stats` | admin |
-| GET | `/api/admin/items` | admin |
+| GET | `/api/admin/items` | admin — supports `page`, `limit` |
 
 ## Security behaviour
-- Passwords hashed with bcrypt (cost 10); minimum 8 characters.
-- Login and register limited to 20 attempts per IP per 15 minutes.
+- Passwords hashed with bcrypt (cost 10); minimum 8 characters; the hash is `select: false` so it never loads by accident.
+- Login and register limited to 20 failures per IP per 15 minutes (successful logins do not count). Writes are limited to 30/min and public reads to 120/min.
+- An unknown email still costs one bcrypt comparison, so login cannot be used to discover which addresses exist.
 - Search and location input is escaped before it reaches a MongoDB regex.
-- Only the owner or an admin can edit or delete a report; only an admin can change its status.
-- Uploads are limited to 3 MB and to JPG, PNG, WEBP or GIF, and are stored under a random filename.
+- Uploads are limited to 3 MB, one file, and to JPG, PNG, WEBP or GIF. The stored extension comes from the validated MIME type, never from the uploaded filename, so an `image/png` part named `evil.html` is stored as `.png`.
+- A rejected report or a failed database write deletes the file Multer already saved.
+- Only the owner or an admin can edit or delete a report. The owner may mark their own item `returned`; any other status change is admin-only, and only the transitions `open → claimed → returned` are accepted.
+- A claim can only be filed on an item that is still `open`, and only once. Approving one claim rejects the other pending claims for that item; rejecting an approved claim puts the item back to `open`.
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; `X-Powered-By` is off and CORS is closed by default.
 
 ## Submission checklist
 - [ ] At least 10 sample records

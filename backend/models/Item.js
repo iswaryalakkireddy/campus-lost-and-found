@@ -11,6 +11,7 @@ const itemSchema = new mongoose.Schema({
   postedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }
 }, { timestamps: true });
 
-itemSchema.index({ status: 1, date: -1 });
+itemSchema.index({ date: -1 });
+itemSchema.index({ postedBy: 1, createdAt: -1 });
 itemSchema.index({ type: 1, category: 1 });
 module.exports = mongoose.model("Item", itemSchema);

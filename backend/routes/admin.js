@@ -18,7 +18,15 @@ router.get("/stats", protect, adminOnly, wrap(async (req, res) => {
 }));
 
 router.get("/items", protect, adminOnly, wrap(async (req, res) => {
-  res.json(await Item.find().populate("postedBy", "name email").sort({ createdAt: -1 }));
+  const page = Math.min(10000, Math.max(1, parseInt(req.query.page, 10) || 1));
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const [items, total] = await Promise.all([
+    Item.find().populate("postedBy", "name email").sort({ createdAt: -1 })
+      .skip((page - 1) * limit).limit(limit),
+    Item.countDocuments()
+  ]);
+  res.set("X-Total-Count", String(total));
+  res.json(items);
 }));
 
 module.exports = router;

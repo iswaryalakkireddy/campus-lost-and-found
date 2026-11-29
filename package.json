@@ -7,7 +7,9 @@
     "start": "node backend/server.js",
     "dev": "node --watch backend/server.js",
     "smoke": "node smoke-test.js",
-    "check-db": "node scripts/check-db.js"
+    "check-db": "node scripts/check-db.js",
+    "test": "npm run smoke && npm run test:dom",
+    "test:dom": "node dom-test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -21,5 +23,8 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
   }
 }

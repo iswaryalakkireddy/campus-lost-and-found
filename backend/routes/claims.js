@@ -3,8 +3,9 @@ const Claim = require("../models/Claim");
 const Item = require("../models/Item");
 const { protect, adminOnly } = require("../middleware/auth");
 const { wrap } = require("../middleware/asyncHandler");
+const { writeLimiter } = require("../middleware/limiters");
 
-router.post("/", protect, wrap(async (req, res) => {
+router.post("/", protect, writeLimiter, wrap(async (req, res) => {
   const { itemId, message } = req.body || {};
   if (!itemId || !message) return res.status(400).json({ message: "Item and claim explanation are required" });
   const item = await Item.findById(itemId);
@@ -12,9 +13,15 @@ router.post("/", protect, wrap(async (req, res) => {
   if (String(item.postedBy) === String(req.user._id)) {
     return res.status(400).json({ message: "You cannot claim your own report" });
   }
-  if (item.status === "returned") return res.status(400).json({ message: "This item has already been returned" });
-  const existing = await Claim.findOne({ item: itemId, claimant: req.user._id, status: "pending" });
-  if (existing) return res.status(409).json({ message: "You already have a pending claim for this item" });
+  if (item.status !== "open") {
+    return res.status(400).json({ message: "This item is no longer available to claim" });
+  }
+  // Pending *and* approved claims block a second one, so a user cannot re-claim
+  // an item that was already handed to them.
+  const existing = await Claim.findOne({ item: itemId, claimant: req.user._id, status: { $in: ["pending", "approved"] } });
+  if (existing) {
+    return res.status(409).json({ message: existing.status === "approved" ? "Your claim for this item was already approved" : "You already have a pending claim for this item" });
+  }
 
   const claim = await Claim.create({ item: itemId, claimant: req.user._id, message: String(message).trim().slice(0, 1000) });
   res.status(201).json({ message: "Claim submitted", claim });
@@ -26,7 +33,14 @@ router.get("/mine", protect, wrap(async (req, res) => {
 }));
 
 router.get("/", protect, adminOnly, wrap(async (req, res) => {
-  const claims = await Claim.find().populate("item").populate("claimant", "name email").sort({ createdAt: -1 });
+  const page = Math.min(10000, Math.max(1, parseInt(req.query.page, 10) || 1));
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const [claims, total] = await Promise.all([
+    Claim.find().populate("item").populate("claimant", "name email").sort({ createdAt: -1 })
+      .skip((page - 1) * limit).limit(limit),
+    Claim.countDocuments()
+  ]);
+  res.set("X-Total-Count", String(total));
   res.json(claims);
 }));
 
@@ -37,11 +51,29 @@ router.patch("/:id", protect, adminOnly, wrap(async (req, res) => {
   }
   const claim = await Claim.findById(req.params.id);
   if (!claim) return res.status(404).json({ message: "Claim not found" });
+  if (claim.status === status) return res.status(409).json({ message: `This claim is already ${status}` });
 
-  claim.status = status;
+  if (status === "approved") {
+    // Only an item that is still open can be awarded. The conditional update
+    // makes two admins approving two claims at once impossible.
+    const item = await Item.findOneAndUpdate({ _id: claim.item, status: "open" }, { status: "claimed" }, { new: true });
+    if (!item) return res.status(409).json({ message: "This item is no longer open, so the claim cannot be approved" });
+    claim.status = "approved";
+    await claim.save();
+    // Everyone else waiting on this item is told no.
+    await Claim.updateMany({ item: claim.item, _id: { $ne: claim._id }, status: "pending" }, { status: "rejected" });
+    return res.json({ message: "Claim approved", claim });
+  }
+
+  // Rejecting: if this claim had already been approved, put the item back in
+  // circulation, but only when no other approved claim holds it.
+  if (claim.status === "approved") {
+    const other = await Claim.findOne({ item: claim.item, _id: { $ne: claim._id }, status: "approved" });
+    if (!other) await Item.updateOne({ _id: claim.item, status: "claimed" }, { status: "open" });
+  }
+  claim.status = "rejected";
   await claim.save();
-  if (status === "approved") await Item.findByIdAndUpdate(claim.item, { status: "claimed" });
-  res.json({ message: `Claim ${status}`, claim });
+  res.json({ message: "Claim rejected", claim });
 }));
 
 module.exports = router;

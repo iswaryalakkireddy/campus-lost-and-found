@@ -30,16 +30,17 @@ const chain = (value, error) => {
 };
 Item.find = () => chain([]);
 Item.countDocuments = async () => 0;
+let findByIdResult = null;
 Item.findById = id => {
   if (!mongoose.isValidObjectId(id)) {
     const err = new Error(`Cast to ObjectId failed for value "${id}"`);
     err.name = "CastError";
     return chain(null, err);
   }
-  return chain(null);
+  return chain(findByIdResult);
 };
 Claim.find = () => chain([]);
-User.findOne = async () => null;
+User.findOne = () => chain(null);
 
 // --- auth + upload stubs -----------------------------------------------------
 const jwt = require("jsonwebtoken");
@@ -49,6 +50,7 @@ const { uploadDir } = require("./backend/config");
 const token = jwt.sign({ id: "65f000000000000000000001" }, process.env.JWT_SECRET, { expiresIn: "1h" });
 User.findById = () => chain({ _id: "65f000000000000000000001", name: "Test Student", email: "t@campus.edu", role: "student" });
 Item.create = async doc => ({ _id: "65f0000000000000000000aa", ...doc });
+Claim.create = async doc => ({ _id: "65f0000000000000000000bb", status: "pending", ...doc });
 
 require("./backend/server");
 
@@ -190,6 +192,101 @@ const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
     const body = await res.json();
     expect(res.status === 400 && /3 MB/.test(body.message), `${res.status} ${body.message}`);
     return body.message;
+  });
+
+  await check("malformed JSON body is 400, not 500", async () => {
+    const res = await fetch(base + "/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{bad json"
+    });
+    const body = await res.json();
+    expect(res.status === 400, `${res.status} ${body.message}`);
+    return body.message;
+  });
+
+  await check("duplicate email race returns 409, not 500", async () => {
+    const original = User.create;
+    User.create = async () => { const err = new Error("E11000 duplicate key"); err.code = 11000; throw err; };
+    try {
+      const res = await fetch(base + "/api/auth/register", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Race User", email: "race@campus.edu", password: "password123" })
+      });
+      const body = await res.json();
+      expect(res.status === 409, `${res.status} ${body.message}`);
+      return body.message;
+    } finally { User.create = original; }
+  });
+
+  await check("missing upload returns 404, not the app shell", async () => {
+    const res = await fetch(base + "/uploads/does-not-exist.jpg");
+    const body = await res.json();
+    expect(res.status === 404, `${res.status}`);
+    expect(!/CampusFind/.test(body.message || ""), "served HTML");
+    return body.message;
+  });
+
+  await check("upload named .html is stored with an image extension", async () => {
+    const form = new FormData();
+    ["title: Evil", "type: lost", "category: Other", "description: x", "location: y", "date: 2026-11-20"].forEach(pair => {
+      const [k, v] = pair.split(": ");
+      form.set(k, v);
+    });
+    form.set("image", new Blob([Buffer.from("89504e470d0a1a0a", "hex")], { type: "image/png" }), "evil.html");
+    const res = await fetch(base + "/api/items", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    const body = await res.json();
+    expect(res.status === 201, `${res.status} ${JSON.stringify(body)}`);
+    expect(/\.png$/.test(body.item.image), `stored as ${body.item.image}`);
+    fs.unlinkSync(path.join(uploadDir, path.basename(body.item.image)));
+    return body.item.image;
+  });
+
+  await check("rejected report leaves no orphan file behind", async () => {
+    const before = fs.readdirSync(uploadDir).length;
+    const form = new FormData();
+    form.set("title", "No category");
+    form.set("type", "lost");
+    form.set("category", "Other");
+    form.set("location", "Library");
+    form.set("date", "2026-11-20");
+    form.set("image", new Blob([Buffer.from("89504e470d0a1a0a", "hex")], { type: "image/png" }), "x.png");
+    const res = await fetch(base + "/api/items", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    expect(res.status === 400, `${res.status}`);
+    await new Promise(r => setTimeout(r, 100));
+    const after = fs.readdirSync(uploadDir).length;
+    expect(after === before, `files went ${before} -> ${after}`);
+    return "no orphan";
+  });
+
+  await check("claim on an item that is already claimed is refused", async () => {
+    findByIdResult = { _id: "65f0000000000000000000cc", status: "claimed", postedBy: "65f0000000000000000000dd" };
+    try {
+      const res = await fetch(base + "/api/claims", {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: "65f0000000000000000000cc", message: "It is mine" })
+      });
+      const body = await res.json();
+      expect(res.status === 400 && /no longer available/.test(body.message), `${res.status} ${body.message}`);
+      return body.message;
+    } finally { findByIdResult = null; }
+  });
+
+  await check("security headers are set and Express is not advertised", async () => {
+    const res = await fetch(base + "/api/health");
+    expect(res.headers.get("x-content-type-options") === "nosniff", "no nosniff");
+    expect(res.headers.get("x-powered-by") === null, "x-powered-by leaked");
+    return "nosniff, no x-powered-by";
+  });
+
+  await check("a bad token gets 401, not a crash", async () => {
+    const res = await fetch(base + "/api/items/mine", { headers: { Authorization: "Bearer not.a.jwt" } });
+    expect(res.status === 401, `${res.status}`);
+    return "401";
+  });
+
+  await check("absurd page number is clamped", async () => {
+    const res = await fetch(base + "/api/items?page=999999999999&limit=100");
+    expect(res.status === 200, `${res.status}`);
+    return "200";
   });
 
   console.log("\n" + results.join("\n"));
