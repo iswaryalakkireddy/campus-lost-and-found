@@ -265,7 +265,7 @@ const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
         body: JSON.stringify({ itemId: "65f0000000000000000000cc", message: "It is mine" })
       });
       const body = await res.json();
-      expect(res.status === 400 && /no longer available/.test(body.message), `${res.status} ${body.message}`);
+      expect(res.status === 409 && /no longer available/.test(body.message), `${res.status} ${body.message}`);
       return body.message;
     } finally { findByIdResult = null; }
   });

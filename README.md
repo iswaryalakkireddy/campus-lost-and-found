@@ -16,7 +16,7 @@ backend/
   config.js            Upload directory (UPLOAD_DIR env var)
   models/              User, Item, Claim schemas
   routes/              auth, items, claims, admin
-  middleware/          auth (protect, adminOnly), asyncHandler
+  middleware/          auth (protect, adminOnly), asyncHandler, limiters
 frontend/
   index.html, style.css, app.js
 render.yaml            Render blueprint (one-click deploy)
@@ -29,7 +29,7 @@ scripts/check-db.js    Validates and tests a MongoDB connection string
 1. Install Node.js 18 or newer.
 2. `npm install`
 3. Copy `.env.example` to `.env` and fill in the values (see below).
-4. `npm run dev` (nodemon) or `npm start`.
+4. `npm run dev` (restarts on save via `node --watch`) or `npm start`.
 5. Open http://localhost:5000
 
 ## Environment variables
@@ -40,7 +40,7 @@ scripts/check-db.js    Validates and tests a MongoDB connection string
 | `ADMIN_EMAIL` | recommended | Email of the first admin account, created once on first boot |
 | `ADMIN_PASSWORD` | recommended | Password for that admin account (min 8 characters). Change the default before real use. |
 | `UPLOAD_DIR` | no | Where photos are stored. Default `backend/uploads`. On a host with a persistent disk, point it at the mount, e.g. `/var/data/uploads`. |
-| `TRUST_PROXY` | no | `1` when the app sits behind exactly one reverse proxy (Render). Leave unset locally, otherwise clients can spoof their IP and dodge the rate limiter |
+| `TRUST_PROXY` | no | Number of proxies in front of the app. This deployment has **2** (Cloudflare → Render), so set `2`. Leave unset locally, otherwise clients can spoof their IP and dodge the rate limiter |
 | `CORS_ORIGIN` | no | Comma-separated origins, only if the frontend is hosted on another domain. Empty = same origin only |
 | `PORT` | no | Defaults to 5000; hosts such as Render set it automatically |
 | `NODE_ENV` | no | `production` on the server |
@@ -81,13 +81,24 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
    Manual alternative: *New* → *Web Service* → repo → Runtime Node → Build `npm ci` → Start `npm start` → Health check path `/api/health`.
 4. **Fill the environment variables** when Render prompts: `MONGO_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. `JWT_SECRET` is generated automatically by the blueprint.
 5. Wait for the deploy, then open `https://<service-name>.onrender.com`. Check `https://<service-name>.onrender.com/api/health` returns `{"status":"ok"}`.
-6. Log in with the admin credentials from step 4, then change the password (register a fresh admin, or update the record in Atlas).
+6. Log in with the admin credentials from step 4. To change that password, edit `ADMIN_PASSWORD` in the Render dashboard and redeploy: the env var is the source of truth and is re-applied on boot. Editing the user record directly in Atlas is pointless, because the next boot overwrites it.
 
 ### Render notes that matter for this project
 - **Free instances sleep** after ~15 minutes idle; the first request afterwards takes 30-60 s. Not a bug.
 - **Uploaded photos are ephemeral** on the free plan: they live on the container disk and are wiped on every deploy or restart, leaving broken image links. For a demo, either upload a few images right before presenting, or attach a persistent disk (paid) and set `UPLOAD_DIR=/var/data/uploads` as shown in `render.yaml`. For a real deployment use an object store such as Cloudinary or S3.
 - **Never commit `.env`.** `.gitignore` covers `.env` and `backend/uploads/`.
 - Redeploys trigger automatically on every push to `main`.
+
+## Demo accounts and sample data
+`node scripts/seed-demo.js` creates two student accounts and ten sample reports (five lost, five found), plus three claims — one of them already approved, so the admin dashboard has something to review. It only adds what is missing, so running it twice is harmless.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Student | `student1@campus.edu` | `Student@123` |
+| Student | `student2@campus.edu` | `Student@123` |
+| Admin | whatever you set as `ADMIN_EMAIL` | whatever you set as `ADMIN_PASSWORD` |
+
+Use a student account for the Postman requests and the admin account for `/api/admin/*`.
 
 ## Testing
 `npm run check-db` validates and live-tests the MongoDB connection string.
@@ -109,7 +120,7 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
 | GET | `/api/items/mine` | logged in — your reports, including returned ones |
 | GET | `/api/items/:id` | public |
 | POST | `/api/items` | logged in — multipart form data, field `image` optional |
-| PUT | `/api/items/:id` | owner or admin (`status` is admin only) |
+| PUT | `/api/items/:id` | owner or admin. The owner may only set `status: "returned"`; any other status change is admin only |
 | DELETE | `/api/items/:id` | owner or admin — also deletes its claims and photo |
 | POST | `/api/claims` | logged in |
 | GET | `/api/claims/mine` | logged in |
@@ -125,7 +136,7 @@ The repo contains `render.yaml`, so the whole service (build command, start comm
 - Search and location input is escaped before it reaches a MongoDB regex.
 - Uploads are limited to 3 MB, one file, and to JPG, PNG, WEBP or GIF. The stored extension comes from the validated MIME type, never from the uploaded filename, so an `image/png` part named `evil.html` is stored as `.png`.
 - A rejected report or a failed database write deletes the file Multer already saved.
-- Only the owner or an admin can edit or delete a report. The owner may mark their own item `returned`; any other status change is admin-only, and only the transitions `open → claimed → returned` are accepted.
+- Only the owner or an admin can edit or delete a report. The owner may mark their own item `returned`; any other status change is admin-only, and only legal transitions are accepted (`open → claimed`, `open → returned`, `claimed → returned`, `claimed → open`).
 - A claim can only be filed on an item that is still `open`, and only once. Approving one claim rejects the other pending claims for that item; rejecting an approved claim puts the item back to `open`.
 - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; `X-Powered-By` is off and CORS is closed by default.
 

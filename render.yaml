@@ -14,10 +14,11 @@ services:
         value: "20"
       - key: NODE_ENV
         value: production
-      # One trusted proxy hop in front of the app, so rate limiting sees the
-      # real client IP instead of Render's.
+      # Two proxy hops: Cloudflare -> Render -> app. With 1, every visitor
+      # looks like the same Cloudflare edge IP and the rate limiter locks out
+      # the whole campus after 20 failed logins.
       - key: TRUST_PROXY
-        value: "1"
+        value: "2"
       # Set in the Render dashboard (sync: false = Render asks for the value).
       - key: MONGO_URI
         sync: false

@@ -6,7 +6,12 @@ const claimSchema = new mongoose.Schema({
   status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" }
 }, { timestamps: true });
 
-claimSchema.index({ item: 1, claimant: 1, status: 1 });
+// Partial unique index: one pending-or-approved claim per user per item, while
+// still allowing any number of rejected ones (so a user may claim again later).
+claimSchema.index(
+  { item: 1, claimant: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ["pending", "approved"] } } }
+);
 claimSchema.index({ claimant: 1, createdAt: -1 });
 claimSchema.index({ createdAt: -1 });
 module.exports = mongoose.model("Claim", claimSchema);

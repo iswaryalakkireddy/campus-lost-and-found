@@ -23,14 +23,22 @@ if (missing.length) {
 const app = express();
 const indexHtml = path.join(__dirname, "../frontend/index.html");
 
-// Only trust the proxy in front of us when we are actually deployed behind one,
-// otherwise a client can spoof X-Forwarded-For and dodge the rate limiters.
-app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
+// Number of proxies in front of the app. Cloudflare -> Render -> app is 2, so
+// TRUST_PROXY must be 2 in production; otherwise every visitor looks like the
+// same Cloudflare edge IP and the rate limiters lock out the whole campus.
+// Leave it unset locally, where trusting X-Forwarded-For would be spoofable.
+app.set("trust proxy", Number(process.env.TRUST_PROXY) || false);
 app.disable("x-powered-by");
 
 // The SPA is served from this same origin, so cross-origin access is closed by
 // default. Set CORS_ORIGIN if the frontend ever moves to another domain.
-app.use(cors(process.env.CORS_ORIGIN ? { origin: process.env.CORS_ORIGIN.split(",") } : { origin: false }));
+app.use(
+  cors(
+    process.env.CORS_ORIGIN
+      ? { origin: process.env.CORS_ORIGIN.split(","), exposedHeaders: ["X-Total-Count"] }
+      : { origin: false }
+  )
+);
 
 app.use((req, res, next) => {
   res.set("X-Content-Type-Options", "nosniff");
@@ -91,6 +99,10 @@ async function ensureAdmin() {
   if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return;
   const email = process.env.ADMIN_EMAIL.toLowerCase().trim();
   const password = process.env.ADMIN_PASSWORD;
+  if (password.length < 8) {
+    console.error("ADMIN_PASSWORD must be at least 8 characters; the admin account was not created");
+    return;
+  }
 
   const existing = await User.findOne({ email }).select("+password");
   if (!existing) {
@@ -115,7 +127,12 @@ async function start() {
     await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 15000 });
     console.log("Connected to MongoDB");
 
-    await ensureAdmin();
+    try {
+      await ensureAdmin();
+    } catch (err) {
+      // A problem with the admin record must not stop the site from serving.
+      console.error("Admin bootstrap failed:", err.message);
+    }
 
     const port = process.env.PORT || 5000;
     const server = app.listen(port, () => console.log(`Server running on port ${port}`));

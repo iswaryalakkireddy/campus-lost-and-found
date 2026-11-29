@@ -43,7 +43,13 @@ const upload = multer({
 // query (or be used to stall the server).
 const escapeRegex = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const text = (value, max = 200) => String(value || "").trim().slice(0, max);
-const tomorrow = () => new Date(Date.now() + 24 * 60 * 60 * 1000);
+// A report may be dated today at the latest. Compared against the end of the
+// local day so a student east of UTC is not blocked from picking "today".
+const endOfToday = () => {
+  const d = new Date();
+  d.setHours(23, 59, 59, 999);
+  return d;
+};
 
 router.get("/", readLimiter, wrap(async (req, res) => {
   const { search, category, location, type, sort } = req.query;
@@ -103,7 +109,7 @@ router.post("/", protect, writeLimiter, upload.single("image"), wrap(async (req,
     cleanup();
     return res.status(400).json({ message: "Please enter a valid date" });
   }
-  if (parsedDate > tomorrow()) {
+  if (parsedDate > endOfToday()) {
     cleanup();
     return res.status(400).json({ message: "The date cannot be in the future" });
   }
@@ -144,7 +150,7 @@ router.put("/:id", protect, writeLimiter, wrap(async (req, res) => {
   if (req.body.date !== undefined) {
     const parsed = new Date(req.body.date);
     if (Number.isNaN(parsed.getTime())) return res.status(400).json({ message: "Please enter a valid date" });
-    if (parsed > tomorrow()) return res.status(400).json({ message: "The date cannot be in the future" });
+    if (parsed > endOfToday()) return res.status(400).json({ message: "The date cannot be in the future" });
     item.date = parsed;
   }
 

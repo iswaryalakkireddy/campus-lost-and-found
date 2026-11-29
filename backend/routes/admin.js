@@ -6,15 +6,19 @@ const { protect, adminOnly } = require("../middleware/auth");
 const { wrap } = require("../middleware/asyncHandler");
 
 router.get("/stats", protect, adminOnly, wrap(async (req, res) => {
-  const [users, items, lost, found, pendingClaims, returned] = await Promise.all([
+  // items/lost/found count what is on the public board (returned items are
+  // hidden there), and returned/allItems let the UI reconcile the totals.
+  const visible = { status: { $ne: "returned" } };
+  const [users, items, lost, found, pendingClaims, returned, allItems] = await Promise.all([
     User.countDocuments({ role: "student" }),
-    Item.countDocuments(),
-    Item.countDocuments({ type: "lost" }),
-    Item.countDocuments({ type: "found" }),
+    Item.countDocuments(visible),
+    Item.countDocuments({ ...visible, type: "lost" }),
+    Item.countDocuments({ ...visible, type: "found" }),
     Claim.countDocuments({ status: "pending" }),
-    Item.countDocuments({ status: "returned" })
+    Item.countDocuments({ status: "returned" }),
+    Item.countDocuments()
   ]);
-  res.json({ users, items, lost, found, pendingClaims, returned });
+  res.json({ users, items, lost, found, pendingClaims, returned, allItems });
 }));
 
 router.get("/items", protect, adminOnly, wrap(async (req, res) => {

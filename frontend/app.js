@@ -61,6 +61,7 @@ function saveSession(result) {
 }
 
 function logout() {
+  const wasLoggedIn = Boolean(token || currentUser);
   token = "";
   currentUser = null;
   localStorage.removeItem("token");
@@ -70,8 +71,10 @@ function logout() {
   $("reportMessage").classList.remove("error");
   closeAuth();
   updateNav();
-  loadDashboard();
-  loadItems(1);
+  if (wasLoggedIn) {
+    loadDashboard();
+    loadItems(1);
+  }
 }
 
 // A 401 anywhere means the token is dead: clear the session instead of letting
@@ -143,6 +146,8 @@ function showAuth(mode) {
 
 function closeAuth() {
   $("authModal").classList.add("hidden");
+  // Do not leave a report queued: logging in an hour later should not submit it.
+  pendingReport = false;
 }
 
 function showClaim(itemId) {
@@ -176,7 +181,7 @@ function showClaim(itemId) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Could not submit the claim");
       closeAuth();
-      loadItems(itemsPage);
+      loadItems(1);
       loadDashboard();
       alert(data.message || "Claim submitted");
     } catch (err) {
@@ -243,9 +248,8 @@ async function loadItems(page = 1) {
     itemsPage = page;
 
     if (!items.length) {
-      grid.innerHTML = page === 1
-        ? '<p class="muted">No reports found. Try another search.</p>'
-        : '<p class="muted">That is all of them.</p>';
+      if (page === 1) grid.innerHTML = '<p class="muted">No reports found. Try another search.</p>';
+      else more.innerHTML = '<p class="muted">That is all of them.</p>';
       return;
     }
 
@@ -332,6 +336,7 @@ async function deleteItem(id) {
     const res = await fetch(`${API}/items/${id}`, { method: "DELETE", headers: headers() });
     if (authFailed(res)) return;
     const data = await res.json().catch(() => ({}));
+    if (res.ok) itemsById.delete(String(id));
     alert(data.message || "Request completed");
     loadItems(1);
     loadDashboard();
@@ -367,11 +372,12 @@ async function loadAdmin() {
 
     box.innerHTML = `<div class="stats">
         <div><strong>${stats.users ?? 0}</strong><span>Students</span></div>
-        <div><strong>${stats.items ?? 0}</strong><span>Reports</span></div>
+        <div><strong>${stats.items ?? 0}</strong><span>On the board</span></div>
         <div><strong>${stats.lost ?? 0}</strong><span>Lost</span></div>
         <div><strong>${stats.found ?? 0}</strong><span>Found</span></div>
         <div><strong>${stats.pendingClaims ?? 0}</strong><span>Pending claims</span></div>
         <div><strong>${stats.returned ?? 0}</strong><span>Returned</span></div>
+        <div><strong>${stats.allItems ?? 0}</strong><span>All reports</span></div>
       </div>
       <h3>Manage claims</h3>
       <div class="dashboard-list">${rows || '<p class="muted">No claims yet.</p>'}</div>`;
@@ -390,8 +396,7 @@ async function reviewClaim(id, status) {
     if (authFailed(res)) return;
     const data = await res.json().catch(() => ({}));
     alert(data.message || "Request completed");
-    loadAdmin();
-    loadDashboard();
+    loadDashboard(); // re-renders the admin panel too
     loadItems(1);
   } catch {
     alert("Could not reach the server. Please try again.");
@@ -433,9 +438,16 @@ $("reportForm").addEventListener("submit", async event => {
 });
 
 // ------------------------------------------------------------------- init ---
+function localToday() {
+  // toISOString() is UTC: in IST that is yesterday until 05:29, which would make
+  // today unpickable.
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function setDefaultDate() {
   const field = $("reportForm").elements.date;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   field.max = today;
   field.value = today;
 }
